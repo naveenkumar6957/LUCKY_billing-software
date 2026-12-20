@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: billcraft-license-server
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn server:app --bind 0.0.0.0:$PORT --workers 2
+    envVars:
+      - key: LICENSE_PRIVATE_KEY_HEX
+        sync: false
+      - key: SELLER_ADMIN_TOKEN
+        generateValue: true
+      - key: PAYMENT_GATEWAY_PROVIDER
+        value: manual
+      - key: LICENSE_DB_PATH
+        value: /opt/render/project/src/license_server.db

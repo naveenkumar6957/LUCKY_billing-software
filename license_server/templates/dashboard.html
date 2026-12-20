@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BillCraft POS — Seller Control Panel</title>
+    <link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+    <div id="loginGate" class="login-gate">
+        <h2>Seller Admin Login</h2>
+        <p>Enter your <code>SELLER_ADMIN_TOKEN</code> to manage tenants, approve payments, issue/revoke licenses, and track MRR.</p>
+        <form id="loginForm">
+            <input type="password" id="adminTokenInput" placeholder="Seller Admin Token" required style="margin-bottom:12px;">
+            <button type="submit" class="btn btn-primary" style="width:100%; padding:10px;">Unlock Dashboard</button>
+        </form>
+        <p id="loginErr" style="color:#f87171; margin-top:10px;" class="hidden"></p>
+    </div>
+
+    <div id="dashApp" class="hidden">
+        <header class="topbar">
+            <h1>BillCraft POS — Seller Control Panel</h1>
+            <div class="topbar-actions">
+                <button class="btn btn-muted" onclick="runReminders()">Send Expiry Reminders</button>
+                <button class="btn btn-primary" onclick="exportTenants()">Export Tenants CSV</button>
+                <button class="btn btn-muted" onclick="loadOverview()">Refresh</button>
+                <button class="btn btn-danger" onclick="logout()">Logout</button>
+            </div>
+        </header>
+
+        <main class="container">
+            <section class="kpi-grid">
+                <div class="kpi-card"><div class="label">Total Tenants</div><div class="value" id="statTenants">0</div></div>
+                <div class="kpi-card"><div class="label">Active Licenses</div><div class="value" id="statActive">0</div></div>
+                <div class="kpi-card"><div class="label">Pending Payments</div><div class="value" id="statPending" style="color:#fbbf24;">0</div></div>
+                <div class="kpi-card"><div class="label">Estimated MRR</div><div class="value" id="statMrr" style="color:#34d399;">₹0</div></div>
+                <div class="kpi-card"><div class="label">Total Approved Revenue</div><div class="value" id="statRev" style="color:#818cf8;">₹0</div></div>
+            </section>
+
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="pending">Pending Payments</button>
+                <button class="tab-btn" data-tab="tenants">Tenants</button>
+                <button class="tab-btn" data-tab="licenses">Licenses &amp; Issue Key</button>
+                <button class="tab-btn" data-tab="history">Payment History</button>
+            </div>
+
+            <div id="tab-pending" class="card tab-panel">
+                <h2>Pending UPI / UTR Verifications</h2>
+                <table>
+                    <thead><tr><th>Submitted</th><th>Ref</th><th>UTR</th><th>Shop</th><th>Phone</th><th>Plan</th><th>Amount</th><th>Action</th></tr></thead>
+                    <tbody id="pendingBody"></tbody>
+                </table>
+            </div>
+
+            <div id="tab-tenants" class="card tab-panel hidden">
+                <h2>All Registered Shops (Tenants)</h2>
+                <table>
+                    <thead><tr><th>Shop Name</th><th>Tenant ID</th><th>Phone</th><th>Plan</th><th>Expiry</th><th>Last Check-in</th><th>Machine Fingerprint</th></tr></thead>
+                    <tbody id="tenantsBody"></tbody>
+                </table>
+            </div>
+
+            <div id="tab-licenses" class="card tab-panel hidden">
+                <h2>Issue New License Key</h2>
+                <form id="issueForm" style="margin-bottom:20px;">
+                    <div class="form-grid">
+                        <select id="issuePlan">
+                            <option value="TRIAL">TRIAL (7d)</option>
+                            <option value="MONTHLY">MONTHLY (30d)</option>
+                            <option value="QUARTERLY">QUARTERLY (90d)</option>
+                            <option value="YEARLY" selected>YEARLY (365d)</option>
+                            <option value="LIFETIME">LIFETIME</option>
+                        </select>
+                        <input id="issueCustomer" placeholder="Customer / Owner Name" required>
+                        <input id="issueShop" placeholder="Shop Name">
+                        <input id="issuePhone" placeholder="Phone / WhatsApp">
+                        <input id="issueEmail" placeholder="Email (optional)">
+                        <input id="issueFp" placeholder="Machine Fingerprint (optional)">
+                    </div>
+                    <button type="submit" class="btn btn-success">Generate &amp; Issue Key</button>
+                </form>
+                <div id="issuedResult" class="hidden" style="background:#0f172a; padding:12px; border-radius:8px; margin-bottom:16px;"></div>
+
+                <h2>All Licenses</h2>
+                <table>
+                    <thead><tr><th>License Key</th><th>Plan</th><th>Status</th><th>Customer</th><th>Phone</th><th>Expiry</th><th>Bound PC</th><th>Action</th></tr></thead>
+                    <tbody id="licensesBody"></tbody>
+                </table>
+            </div>
+
+            <div id="tab-history" class="card tab-panel hidden">
+                <h2>Payment History</h2>
+                <table>
+                    <thead><tr><th>Date</th><th>Ref</th><th>Mode</th><th>UTR / Gateway ID</th><th>Shop</th><th>Plan</th><th>Amount</th><th>Status</th></tr></thead>
+                    <tbody id="historyBody"></tbody>
+                </table>
+            </div>
+
+            <div class="card">
+                <h2>Client Public Key (Embed in <code>config/app_config.json</code>)</h2>
+                <div class="mono" id="pubKeyDisplay" style="word-break:break-all; color:#94a3b8;">-</div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let TOKEN = sessionStorage.getItem('seller_admin_token') || '';
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        const fmtDate = s => s ? String(s).slice(0, 16).replace('T', ' ') : '-';
+
+        function toast(msg) {
+            const el = document.createElement('div');
+            el.className = 'toast';
+            el.textContent = msg;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 3500);
+        }
+
+        async function api(url, opts = {}) {
+            opts.headers = Object.assign({'Content-Type': 'application/json', 'X-Admin-Token': TOKEN}, opts.headers || {});
+            const r = await fetch(url, opts);
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+            return data;
+        }
+
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+                btn.classList.add('active');
+                document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
+            });
+        });
+
+        document.getElementById('loginForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            TOKEN = document.getElementById('adminTokenInput').value.trim();
+            try {
+                await loadOverview();
+                sessionStorage.setItem('seller_admin_token', TOKEN);
+                document.getElementById('loginGate').classList.add('hidden');
+                document.getElementById('dashApp').classList.remove('hidden');
+            } catch (err) {
+                const errEl = document.getElementById('loginErr');
+                errEl.textContent = err.message;
+                errEl.classList.remove('hidden');
+            }
+        });
+
+        function logout() {
+            sessionStorage.removeItem('seller_admin_token');
+            TOKEN = '';
+            location.reload();
+        }
+
+        async function loadOverview() {
+            const res = await api('/api/admin/overview');
+            const d = res.data;
+            document.getElementById('statTenants').textContent = d.stats.total_tenants;
+            document.getElementById('statActive').textContent = d.stats.active_licenses;
+            document.getElementById('statPending').textContent = d.stats.pending_payments;
+            document.getElementById('statMrr').textContent = '₹' + Number(d.stats.mrr).toLocaleString();
+            document.getElementById('statRev').textContent = '₹' + Number(d.stats.total_revenue).toLocaleString();
+            document.getElementById('pubKeyDisplay').textContent = d.public_key_hex;
+
+            document.getElementById('pendingBody').innerHTML = d.pending_payments.length
+                ? d.pending_payments.map(p => `<tr>
+                    <td>${esc(fmtDate(p.submitted_at))}</td>
+                    <td class="mono">${esc(p.reference_code)}</td>
+                    <td class="mono"><strong>${esc(p.utr)}</strong></td>
+                    <td>${esc(p.shop_name)}</td>
+                    <td>${esc(p.phone)}</td>
+                    <td>${esc(p.plan_code)}</td>
+                    <td>₹${esc(p.amount)}</td>
+                    <td>
+                        <button class="btn btn-success" onclick="approvePay(${p.id})">Approve</button>
+                        <button class="btn btn-danger" onclick="rejectPay(${p.id})">Reject</button>
+                    </td></tr>`).join('')
+                : '<tr><td colspan="8" style="color:#94a3b8;text-align:center;">No pending payments</td></tr>';
+
+            document.getElementById('tenantsBody').innerHTML = d.tenants.map(t => `<tr>
+                <td><strong>${esc(t.shop_name)}</strong></td>
+                <td class="mono">${esc(t.tenant_id)}</td>
+                <td>${esc(t.phone)}</td>
+                <td>${esc(t.plan_code)}</td>
+                <td>${esc(t.expires_at ? t.expires_at.slice(0,10) : 'LIFETIME')}</td>
+                <td>${esc(fmtDate(t.last_checkin_at))}</td>
+                <td class="mono">${esc((t.fingerprint || '').slice(0,16))}</td></tr>`).join('');
+
+            document.getElementById('licensesBody').innerHTML = d.licenses.map(l => `<tr>
+                <td class="mono"><strong>${esc(l.license_key)}</strong></td>
+                <td>${esc(l.plan_code)}</td>
+                <td><span class="badge badge-${esc(l.status)}">${esc(l.status)}</span></td>
+                <td>${esc(l.customer_name || l.shop_name)}</td>
+                <td>${esc(l.phone)}</td>
+                <td>${esc(l.expires_at ? l.expires_at.slice(0,10) : 'LIFETIME')}</td>
+                <td class="mono">${esc((l.fingerprint || '-').slice(0,12))}</td>
+                <td>${l.status !== 'revoked' ? `<button class="btn btn-danger" onclick="revokeKey('${esc(l.license_key)}')">Revoke</button>` : '-'}</td></tr>`).join('');
+
+            document.getElementById('historyBody').innerHTML = d.payments.map(p => `<tr>
+                <td>${esc(fmtDate(p.submitted_at))}</td>
+                <td class="mono">${esc(p.reference_code)}</td>
+                <td>${esc(p.payment_mode)}</td>
+                <td class="mono">${esc(p.utr || p.gateway_payment_id)}</td>
+                <td>${esc(p.shop_name)}</td>
+                <td>${esc(p.plan_code)}</td>
+                <td>₹${esc(p.amount)}</td>
+                <td><span class="badge badge-${esc(p.status)}">${esc(p.status)}</span></td></tr>`).join('');
+        }
+
+        async function approvePay(id) {
+            if (!confirm('Approve payment and extend license?')) return;
+            const res = await api(`/api/admin/payments/${id}/approve`, {method: 'POST'});
+            toast(`Approved! Key: ${res.license_key}`);
+            if (res.whatsapp_link && confirm('Open WhatsApp message to notify customer?')) {
+                window.open(res.whatsapp_link, '_blank');
+            }
+            loadOverview();
+        }
+
+        async function rejectPay(id) {
+            const notes = prompt('Rejection reason:', 'UTR not received in bank statement');
+            if (notes === null) return;
+            await api(`/api/admin/payments/${id}/reject`, {method: 'POST', body: JSON.stringify({notes})});
+            toast('Payment rejected');
+            loadOverview();
+        }
+
+        async function revokeKey(key) {
+            if (!confirm(`Revoke license ${key}?`)) return;
+            await api('/api/admin/licenses/revoke', {method: 'POST', body: JSON.stringify({license_key: key})});
+            toast('License revoked');
+            loadOverview();
+        }
+
+        document.getElementById('issueForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            const res = await api('/api/admin/licenses/issue', {
+                method: 'POST',
+                body: JSON.stringify({
+                    plan_code: document.getElementById('issuePlan').value,
+                    customer_name: document.getElementById('issueCustomer').value,
+                    shop_name: document.getElementById('issueShop').value,
+                    phone: document.getElementById('issuePhone').value,
+                    email: document.getElementById('issueEmail').value,
+                    fingerprint: document.getElementById('issueFp').value,
+                })
+            });
+            const box = document.getElementById('issuedResult');
+            box.classList.remove('hidden');
+            box.innerHTML = `<strong>Issued Key:</strong> <span class="mono" style="color:#34d399;font-size:1.1rem;">${esc(res.license_key)}</span> (${esc(res.plan_code)})`;
+            toast('License key generated');
+            loadOverview();
+        });
+
+        async function runReminders() {
+            const res = await api('/api/admin/reminders/run', {method: 'POST', body: JSON.stringify({dry_run: false})});
+            toast(`Processed ${res.count} renewal reminder(s).`);
+        }
+
+        function exportTenants() {
+            window.open(`/api/admin/tenants/export?token=${encodeURIComponent(TOKEN)}`, '_blank');
+        }
+
+        if (TOKEN) {
+            loadOverview().then(() => {
+                document.getElementById('loginGate').classList.add('hidden');
+                document.getElementById('dashApp').classList.remove('hidden');
+            }).catch(() => {});
+        }
+    </script>
+</body>
+</html>

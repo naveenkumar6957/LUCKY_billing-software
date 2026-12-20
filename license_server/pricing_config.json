@@ -1,0 +1,48 @@
+{
+  "currency": "INR",
+  "currency_symbol": "₹",
+  "seller_upi_id": "merchant@upi",
+  "seller_upi_name": "BillCraft Software",
+  "plans": {
+    "TRIAL": {
+      "code": "TRIAL",
+      "name": "7-Day Free Trial",
+      "duration_days": 7,
+      "price": 0,
+      "description": "Full access to all billing, stock, WhatsApp & reporting features for 7 days.",
+      "popular": false
+    },
+    "MONTHLY": {
+      "code": "MONTHLY",
+      "name": "Monthly Plan",
+      "duration_days": 30,
+      "price": 299,
+      "description": "Best for trying out in a live shop with minimal upfront cost.",
+      "popular": false
+    },
+    "QUARTERLY": {
+      "code": "QUARTERLY",
+      "name": "Quarterly Plan",
+      "duration_days": 90,
+      "price": 799,
+      "description": "Save 11% compared to monthly billing.",
+      "popular": false
+    },
+    "YEARLY": {
+      "code": "YEARLY",
+      "name": "Yearly Plan",
+      "duration_days": 365,
+      "price": 2499,
+      "description": "Most popular — save 30% + priority WhatsApp support & updates.",
+      "popular": true
+    },
+    "LIFETIME": {
+      "code": "LIFETIME",
+      "name": "Lifetime License",
+      "duration_days": 36500,
+      "price": 9999,
+      "description": "One-time payment for a single PC license with 1 year of priority support.",
+      "popular": false
+    }
+  }
+}
